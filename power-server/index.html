@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>전력파트 — 설비 목록</title>
+<style>
+  /* 글꼴은 PC 에 있는 맑은 고딕만 (인터넷 글꼴 받지 않음) */
+  body{ margin:0; font-family:"Malgun Gothic","맑은 고딕",sans-serif; font-size:14px; color:#1d2733; background:#f4f6f9; }
+  header{ display:flex; align-items:center; gap:12px; padding:10px 16px; background:#1f4e79; color:#fff; }
+  header b{ font-size:16px; } #ver{ margin-left:auto; font-size:12px; opacity:.85; }
+  main{ max-width:1200px; margin:16px auto; padding:0 16px; }
+  .card{ background:#fff; border:1px solid #d6dde6; border-radius:8px; padding:14px; margin-bottom:12px; }
+  .card h2{ margin:0 0 10px; font-size:15px; }
+  .row{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  input{ font:inherit; padding:6px 8px; border:1px solid #b9c4d0; border-radius:6px; min-width:0; }
+  #fName{ flex:2 1 160px; } #fLoc{ flex:2 1 140px; } #fCap{ flex:1 1 100px; } #fNote{ flex:3 1 180px; }
+  button{ font:inherit; padding:6px 12px; border:0; border-radius:6px; background:#1f4e79; color:#fff; cursor:pointer; white-space:nowrap; }
+  button.sub{ background:#e6ebf1; color:#1d2733; }
+  button.del{ background:#fbe9e9; color:#a12626; }
+  button.sm{ padding:3px 8px; font-size:12px; }
+  .bar{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  #fFind{ flex:1 1 200px; max-width:320px; }
+  #count{ font-size:12px; color:#5a6775; }
+  .tbl{ overflow-x:auto; }                         /* 좁은 화면 : 표는 옆으로 밀어 봄 (쪽 전체가 밀리지 않게) */
+  table{ border-collapse:collapse; width:100%; min-width:640px; }
+  th, td{ border:1px solid #d6dde6; padding:6px 8px; text-align:left; overflow-wrap:anywhere; vertical-align:top; }   /* 긴 글은 칸 안에서 줄 바꿈 */
+  th{ background:#eef2f7; white-space:nowrap; }
+  th.w1{ min-width:90px; } th.w2{ min-width:150px; }
+  td.act{ white-space:nowrap; width:1%; }
+  tr.editing td{ background:#fff8e1; }
+  .empty{ text-align:center; color:#8a96a3; padding:18px; }
+  #msg{ font-size:12px; color:#5a6775; }
+  #msg.err{ color:#a12626; }
+  @media (max-width:900px){                        /* 휴대폰 · 좁은 창 */
+    header{ flex-wrap:wrap; } main{ padding:0 8px; }
+    #fName, #fLoc, #fCap, #fNote{ flex:1 1 100%; font-size:16px; }   /* 16px : 아이폰이 입력할 때 확대하지 않게 */
+    #fFind{ max-width:none; font-size:16px; }
+  }
+</style>
+</head>
+<body>
+<header><b>⚡ 전력파트</b><span>설비 목록</span><span id="ver"></span></header>
+<main>
+  <div class="card">
+    <h2 id="formTitle">설비 추가</h2>
+    <div class="row">
+      <input id="fName" placeholder="설비명 (필수)" maxlength="100">
+      <input id="fLoc" placeholder="위치" maxlength="100">
+      <input id="fCap" placeholder="용량 (예 : 1,000 kVA)" maxlength="50">
+      <input id="fNote" placeholder="비고" maxlength="500">
+      <button id="btnSave">추가</button>
+      <button id="btnCancel" class="sub" hidden>취소</button>
+      <span id="msg"></span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="bar">
+      <input id="fFind" placeholder="검색 (설비명 · 위치 · 용량 · 비고)">
+      <span id="count"></span>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th class="w2">설비명</th><th class="w1">위치</th><th class="w1">용량</th><th class="w2">비고</th><th>등록 · 수정</th><th></th></tr></thead>
+      <tbody id="list"></tbody>
+    </table></div>
+  </div>
+</main>
+<script>
+var KEY = "equipment";                              /* 저장 항목 이름 (서버 data.json 안의 한 칸) */
+var S = {rows:[], rev:0, all:0, edit:null};          /* 화면이 들고 있는 값 · 그 항목의 판 · 전체 판 · 수정 중인 줄 (원래 값) */
+var F = ["name", "loc", "cap", "note"];
+var IN = {name:"fName", loc:"fLoc", cap:"fCap", note:"fNote"};
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function now(){ var d = new Date(), p = function(n){ return (n < 10 ? "0" : "") + n; };
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()); }
+function newId(){ var a = new Uint8Array(5); crypto.getRandomValues(a); return "r" + Array.prototype.map.call(a, function(b){ return (b < 16 ? "0" : "") + b.toString(16); }).join(""); }
+function say(t, err){ $("msg").textContent = t || ""; $("msg").className = err ? "err" : ""; }
+function same(a, b){ return JSON.stringify(a) === JSON.stringify(b); }
+
+function draw(){
+  var q = $("fFind").value.trim().toLowerCase();
+  var rows = S.rows.filter(function(r){ return !q || F.some(function(k){ return String(r[k] || "").toLowerCase().indexOf(q) >= 0; }); });
+  $("count").textContent = q ? rows.length + " / " + S.rows.length + "건" : S.rows.length + "건";
+  if(!rows.length){ $("list").innerHTML = '<tr><td colspan="6" class="empty">' + (q ? "찾은 설비가 없습니다" : "등록된 설비가 없습니다 — 위에서 추가해 주세요") + "</td></tr>"; return; }
+  $("list").innerHTML = rows.map(function(r){
+    return '<tr' + (S.edit && S.edit._id === r._id ? ' class="editing"' : "") + "><td>" + esc(r.name) + "</td><td>" + esc(r.loc) + "</td><td>" + esc(r.cap) + "</td><td>" + esc(r.note) +
+      "</td><td>" + esc(r.at) + (r.up ? "<br><small>수정 " + esc(r.up) + "</small>" : "") +
+      '</td><td class="act"><button class="sm sub" data-e="' + r._id + '">수정</button> <button class="sm del" data-d="' + r._id + '">삭제</button></td></tr>';
+  }).join("");
+}
+function load(){
+  return fetch("/api/state").then(function(r){ return r.json(); }).then(function(j){
+    $("ver").textContent = "v" + j.ver;
+    S.rows = j.data[KEY] ? JSON.parse(j.data[KEY]) : []; S.rev = j.revs[KEY] || 0; S.all = j.rev; draw();
+  });
+}
+function save(rows){                                /* 판 번호를 같이 보냄 → 그사이 남이 저장했으면 409 */
+  return fetch("/api/data/" + KEY, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({value:JSON.stringify(rows), rev:S.rev})})
+    .then(function(r){ return r.json().then(function(j){ return {st:r.status, j:j}; }); });
+}
+/* 바꾸기 : op(받은 목록) → 새 목록 (또는 문자열 = 할 수 없는 까닭).
+   409 이면 남이 저장한 새 목록에 같은 op 를 다시 적용해 저장 → 두 사람이 같이 저장해도 한쪽이 사라지지 않음 */
+function change(op, okMsg){
+  function go(base, tries){
+    var next = op(base);
+    if(typeof next === "string"){ S.rows = base; draw(); say(next, true); return Promise.resolve(false); }
+    return save(next).then(function(res){
+      if(res.st === 200){ S.rows = next; S.rev = res.j.rev; S.all++; draw(); say(okMsg); return true; }
+      if(res.st === 409 && tries < 5){ S.rev = res.j.rev; return go(res.j.value ? JSON.parse(res.j.value) : [], tries + 1); }
+      say(res.j.error || "저장하지 못했습니다", true); return false;
+    });
+  }
+  return go(S.rows, 0).catch(function(){ say("서버에 닿지 못했습니다", true); return false; });
+}
+function formVal(){ var o = {}; F.forEach(function(k){ o[k] = $(IN[k]).value.trim(); }); return o; }
+function clearForm(){
+  F.forEach(function(k){ $(IN[k]).value = ""; });
+  S.edit = null; $("formTitle").textContent = "설비 추가"; $("btnSave").textContent = "추가"; $("btnCancel").hidden = true; draw();
+}
+function onSave(){
+  var v = formVal();
+  if(!v.name){ say("설비명을 넣어 주세요", true); $("fName").focus(); return; }
+  if(!S.edit){                                      /* 추가 */
+    var row = {_id:newId(), name:v.name, loc:v.loc, cap:v.cap, note:v.note, at:now()};
+    change(function(base){ return base.concat([row]); }, "추가했습니다").then(function(ok){ if(ok){ clearForm(); $("fName").focus(); } });
+    return;
+  }
+  var orig = S.edit;                                /* 수정 : 내가 고치기 시작한 뒤 남이 같은 줄을 고쳤으면 덮지 않음 */
+  change(function(base){
+    var i = base.findIndex(function(r){ return r._id === orig._id; });
+    if(i < 0){ return "다른 사람이 이 설비를 지웠습니다"; }
+    if(!same(base[i], orig)){ return "다른 사람이 먼저 고쳤습니다 — 표에서 다시 확인해 주세요"; }
+    var n = base.slice(); n[i] = Object.assign({}, orig, v, {up:now()}); return n;
+  }, "수정했습니다").then(function(ok){ if(ok){ clearForm(); } });
+}
+function startEdit(id){
+  var r = S.rows.find(function(x){ return x._id === id; }); if(!r){ return; }
+  S.edit = JSON.parse(JSON.stringify(r));
+  F.forEach(function(k){ $(IN[k]).value = r[k] || ""; });
+  $("formTitle").textContent = "설비 수정 — " + r.name; $("btnSave").textContent = "수정 저장"; $("btnCancel").hidden = false; say("");
+  draw(); window.scrollTo(0, 0); $("fName").focus();
+}
+function del(id){
+  var r = S.rows.find(function(x){ return x._id === id; }); if(!r){ return; }
+  if(!confirm("'" + r.name + "' 을(를) 지울까요?")){ return; }
+  change(function(base){
+    if(!base.some(function(x){ return x._id === id; })){ return "이미 지워진 설비입니다"; }
+    return base.filter(function(x){ return x._id !== id; });
+  }, "지웠습니다").then(function(ok){ if(ok && S.edit && S.edit._id === id){ clearForm(); } });
+}
+$("btnSave").onclick = onSave;
+$("btnCancel").onclick = function(){ clearForm(); say(""); };
+F.forEach(function(k){ $(IN[k]).addEventListener("keydown", function(e){ if(e.key === "Enter"){ onSave(); } }); });
+$("fFind").oninput = draw;
+$("list").onclick = function(e){
+  var b = e.target.closest("button"); if(!b){ return; }
+  if(b.dataset.e){ startEdit(b.dataset.e); } else if(b.dataset.d){ del(b.dataset.d); }
+};
+/* 3초마다 판만 확인 → 바뀌었으면 다시 받기 (여럿이 같이 쓸 때). 입력 칸은 건드리지 않으므로 쓰던 글은 그대로 */
+setInterval(function(){
+  if(document.hidden){ return; }                    /* 안 보이는 탭은 쉼 */
+  fetch("/api/rev").then(function(r){ return r.json(); }).then(function(j){ if(j.rev !== S.all){ load(); } }).catch(function(){});
+}, 3000);
+load().catch(function(){ say("서버에 닿지 못했습니다", true); });
+</script>
+</body>
+</html>
