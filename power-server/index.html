@@ -32,6 +32,16 @@
   .empty{ text-align:center; color:#8a96a3; padding:18px; }
   #msg{ font-size:12px; color:#5a6775; }
   #msg.err{ color:#a12626; }
+  /* 3장 : 디스크 · 백업 */
+  #sys{ font-size:12px; color:#5a6775; text-align:right; margin:0 0 12px; }
+  #sys.yellow{ color:#8a6100; } #sys.red{ color:#a12626; font-weight:bold; }
+  #sys .dot{ display:inline-block; width:8px; height:8px; border-radius:50%; background:#3a9a5b; margin-right:4px; }
+  #sys.yellow .dot{ background:#e0a800; } #sys.red .dot{ background:#d12f2f; }
+  .tag{ display:inline-block; padding:1px 6px; border-radius:4px; font-size:12px; background:#eef2f7; white-space:nowrap; }
+  .tag.special{ background:#fff3d6; }
+  #bkPrev{ margin-top:10px; padding:10px; border:1px dashed #b9c4d0; border-radius:6px; background:#fafbfd; }
+  #bkPrev ul{ margin:4px 0 8px; padding-left:20px; } #bkPrev li{ overflow-wrap:anywhere; }
+  .back{ color:#1d6b3a; } .gone{ color:#a12626; } .chg{ color:#8a6100; }
   @media (max-width:900px){                        /* 휴대폰 · 좁은 창 */
     header{ flex-wrap:wrap; } main{ padding:0 8px; }
     #fName, #fLoc, #fCap, #fNote{ flex:1 1 100%; font-size:16px; }   /* 16px : 아이폰이 입력할 때 확대하지 않게 */
@@ -64,6 +74,19 @@
       <tbody id="list"></tbody>
     </table></div>
   </div>
+  <div class="card" id="bkCard" hidden>
+    <h2>🗄 백업 · 되돌리기 <small style="font-weight:normal;color:#5a6775">(서버 PC 에서만 보임)</small></h2>
+    <div class="bar">
+      <button id="btnBackup" class="sub">지금 백업</button>
+      <span id="bkMsg" style="font-size:12px;color:#5a6775"></span>
+    </div>
+    <div class="tbl"><table style="min-width:480px">
+      <thead><tr><th>종류</th><th>만든 때</th><th>크기</th><th></th></tr></thead>
+      <tbody id="bkList"></tbody>
+    </table></div>
+    <div id="bkPrev" hidden></div>
+  </div>
+  <div id="sys"></div>
 </main>
 <script>
 var KEY = "equipment";                              /* 저장 항목 이름 (서버 data.json 안의 한 칸) */
@@ -163,6 +186,61 @@ setInterval(function(){
   fetch("/api/rev").then(function(r){ return r.json(); }).then(function(j){ if(j.rev !== S.all){ load(); } }).catch(function(){});
 }, 3000);
 load().catch(function(){ say("서버에 닿지 못했습니다", true); });
+
+/* ===== 3장 : 디스크 표시 · 백업 · 되돌리기 (v0.2.0) ===== */
+function size(n){ var u = ["B", "KB", "MB", "GB", "TB"], i = 0; while(n >= 1024 && i < 4){ n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + " " + u[i]; }
+function getJ(url, opt){ return fetch(url, opt).then(function(r){ return r.json().then(function(j){ if(!r.ok){ throw new Error(j.error || ("오류 " + r.status)); } return j; }); }); }
+function bkSay(t){ $("bkMsg").textContent = t || ""; }
+function loadSys(){
+  getJ("/api/sys").then(function(j){
+    $("sys").className = j.level;
+    $("sys").innerHTML = '<span class="dot"></span>데이터 ' + size(j.data) + " · 디스크 남은 공간 " + size(j.free) + " (사용 " + j.pct + "%)" +
+      (j.level === "red" ? " — 곧 가득 참 : 사진 · 오래된 백업 정리 필요" : j.level === "yellow" ? " — 디스크가 차 가고 있음" : "");
+    if(j.local && $("bkCard").hidden){ $("bkCard").hidden = false; loadBackups(); }
+  }).catch(function(){});
+}
+function loadBackups(){
+  return getJ("/api/backup/list").then(function(j){
+    $("bkList").innerHTML = j.list.length ? j.list.map(function(b){
+      return '<tr><td><span class="tag ' + b.kind + '">' + esc(b.why) + "</span></td><td>" + esc(b.at) + "</td><td>" + size(b.size) +
+        '</td><td class="act"><button class="sm sub" data-p="' + esc(b.name) + '">미리 보기</button></td></tr>';
+    }).join("") : '<tr><td colspan="4" class="empty">아직 백업이 없습니다 — 매일 백업은 서버가 켜져 있으면 저절로 만들어집니다</td></tr>';
+  }).catch(function(e){ bkSay(e.message); });
+}
+function list(arr, cls, title){
+  if(!arr.length){ return ""; }
+  var more = arr.length > 20 ? "<li>… 외 " + (arr.length - 20) + "건</li>" : "";
+  return '<div class="' + cls + '">' + title + " " + arr.length + "건</div><ul>" + arr.slice(0, 20).map(function(x){ return "<li>" + esc(x) + "</li>"; }).join("") + more + "</ul>";
+}
+function preview(name){
+  bkSay("읽는 중…");
+  getJ("/api/backup/preview/" + encodeURIComponent(name)).then(function(j){
+    bkSay("");
+    var h = "<b>" + esc(name) + "</b> 으로 되돌리면 :<br>";
+    if(!j.diff.length){ h += "<p>지금과 같습니다 — 바뀌는 것이 없습니다.</p>"; }
+    j.diff.forEach(function(d){
+      h += "<p style=\"margin:8px 0 2px\"><b>[" + esc(d.key === "equipment" ? "설비 목록" : d.key) + "]</b> " + (d.count ? "지금 " + d.count[0] + "건 → " + d.count[1] + "건" : esc(d.note)) + "</p>";
+      h += list(d.back, "back", "다시 생김") + list(d.gone, "gone", "없어짐 (지금 있는 것)") + list(d.changed, "chg", "백업 때 값으로 바뀜");
+    });
+    h += '<div class="row"><button id="btnRestore" class="del"' + (j.diff.length ? "" : " disabled") + '>이 백업으로 되돌리기</button><button id="btnPrevClose" class="sub">닫기</button>' +
+         '<span style="font-size:12px;color:#5a6775">되돌리기 직전 상태도 한 번 더 백업해 둡니다 (잘못 되돌려도 다시 되돌릴 수 있음)</span></div>';
+    $("bkPrev").innerHTML = h; $("bkPrev").hidden = false;
+    $("btnPrevClose").onclick = function(){ $("bkPrev").hidden = true; };
+    $("btnRestore").onclick = function(){
+      if(!confirm("정말 되돌릴까요?\n지금 자료가 백업 때 자료로 바뀝니다. (지금 상태는 '되돌리기 직전' 백업으로 남습니다)")){ return; }
+      getJ("/api/backup/restore", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name:name})}).then(function(){
+        $("bkPrev").hidden = true; bkSay("되돌렸습니다 — 직전 상태는 '되돌리기 직전' 백업으로 남았습니다");
+        if(S.edit){ clearForm(); } return load().then(loadBackups);
+      }).catch(function(e){ bkSay(e.message); });
+    };
+  }).catch(function(e){ bkSay(e.message); });
+}
+$("bkList").onclick = function(e){ var b = e.target.closest("button"); if(b && b.dataset.p){ preview(b.dataset.p); } };
+$("btnBackup").onclick = function(){
+  getJ("/api/backup/now", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}).then(function(){ bkSay("백업했습니다"); loadBackups(); })
+    .catch(function(e){ bkSay(e.message); });
+};
+loadSys(); setInterval(function(){ if(!document.hidden){ loadSys(); } }, 60000);
 </script>
 </body>
 </html>
