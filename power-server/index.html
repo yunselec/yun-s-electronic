@@ -42,17 +42,40 @@
   #bkPrev{ margin-top:10px; padding:10px; border:1px dashed #b9c4d0; border-radius:6px; background:#fafbfd; }
   #bkPrev ul{ margin:4px 0 8px; padding-left:20px; } #bkPrev li{ overflow-wrap:anywhere; }
   .back{ color:#1d6b3a; } .gone{ color:#a12626; } .chg{ color:#8a6100; }
+  /* 4장 : 로그인 · 권한 */
+  [hidden]{ display:none !important; }
+  #who{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; }
+  button.hd{ background:rgba(255,255,255,.16); color:#fff; }
+  body:not(.can-edit) #editCard, body:not(.can-edit) #list td.act, body:not(.can-edit) th.act-h{ display:none; }
+  body.can-edit #viewNote{ display:none; }
+  #viewNote{ font-size:13px; color:#5a6775; }
+  #dlg{ position:fixed; inset:0; background:rgba(20,30,45,.45); display:flex; align-items:center; justify-content:center; z-index:50; padding:12px; }
+  #dlg[hidden]{ display:none; }
+  #dlg .box{ background:#fff; border-radius:10px; padding:18px; width:100%; max-width:360px; box-sizing:border-box; max-height:100%; overflow:auto; }
+  #dlg h3{ margin:0 0 12px; font-size:16px; }
+  #dlg label{ display:block; font-size:12px; color:#5a6775; margin-bottom:2px; }
+  #dlg input{ width:100%; box-sizing:border-box; margin-bottom:10px; }
+  #dlg form button[type=submit]{ width:100%; padding:8px; }
+  .tabs{ display:flex; gap:4px; margin-bottom:12px; } .tabs button{ flex:1; background:#e6ebf1; color:#1d2733; } .tabs button.on{ background:#1f4e79; color:#fff; }
+  #dlgMsg{ font-size:12px; color:#a12626; min-height:16px; margin-top:8px; overflow-wrap:anywhere; }
+  #dlgMsg.ok{ color:#1d6b3a; }
+  .st-pending{ background:#fff3d6; } .st-blocked{ background:#fbe9e9; }
+  .acts{ display:flex; flex-wrap:wrap; gap:4px; }
+  #auditBox{ max-height:320px; overflow:auto; }
+  #auditBox table{ min-width:480px; }
   @media (max-width:900px){                        /* 휴대폰 · 좁은 창 */
     header{ flex-wrap:wrap; } main{ padding:0 8px; }
     #fName, #fLoc, #fCap, #fNote{ flex:1 1 100%; font-size:16px; }   /* 16px : 아이폰이 입력할 때 확대하지 않게 */
     #fFind{ max-width:none; font-size:16px; }
+    #dlg input{ font-size:16px; }
   }
 </style>
 </head>
 <body>
-<header><b>⚡ 전력파트</b><span>설비 목록</span><span id="ver"></span></header>
+<header><b>⚡ 전력파트</b><span>설비 목록</span><span id="ver"></span><span id="who"></span></header>
 <main>
-  <div class="card">
+  <div class="card" id="viewNote">👀 보기만 하는 중입니다 — 설비를 입력 · 수정하려면 <button class="sm" id="btnIn2">로그인</button></div>
+  <div class="card" id="editCard">
     <h2 id="formTitle">설비 추가</h2>
     <div class="row">
       <input id="fName" placeholder="설비명 (필수)" maxlength="100">
@@ -70,12 +93,12 @@
       <span id="count"></span>
     </div>
     <div class="tbl"><table>
-      <thead><tr><th class="w2">설비명</th><th class="w1">위치</th><th class="w1">용량</th><th class="w2">비고</th><th>등록 · 수정</th><th></th></tr></thead>
+      <thead><tr><th class="w2">설비명</th><th class="w1">위치</th><th class="w1">용량</th><th class="w2">비고</th><th>등록 · 수정</th><th class="act-h"></th></tr></thead>
       <tbody id="list"></tbody>
     </table></div>
   </div>
   <div class="card" id="bkCard" hidden>
-    <h2>🗄 백업 · 되돌리기 <small style="font-weight:normal;color:#5a6775">(서버 PC 에서만 보임)</small></h2>
+    <h2>🗄 백업 · 되돌리기 <small style="font-weight:normal;color:#5a6775">(관리자만 보임)</small></h2>
     <div class="bar">
       <button id="btnBackup" class="sub">지금 백업</button>
       <span id="bkMsg" style="font-size:12px;color:#5a6775"></span>
@@ -86,8 +109,62 @@
     </table></div>
     <div id="bkPrev" hidden></div>
   </div>
+  <div class="card" id="userCard" hidden>
+    <h2>👥 계정 · 권한 <span id="pendCnt" class="tag special" hidden></span></h2>
+    <div class="tbl"><table style="min-width:760px">
+      <thead><tr><th>아이디</th><th>이름</th><th>역할</th><th>상태</th><th>가입</th><th>마지막 로그인</th><th>IP 고정</th><th>작업</th></tr></thead>
+      <tbody id="userList"></tbody>
+    </table></div>
+    <div id="userMsg" style="font-size:12px;color:#5a6775;margin-top:6px"></div>
+  </div>
+  <div class="card" id="auditCard" hidden>
+    <h2>🧾 감사 기록 <small style="font-weight:normal;color:#5a6775">(최근 200건 · 비밀 값은 남기지 않음)</small></h2>
+    <div id="auditBox" class="tbl"><table>
+      <thead><tr><th style="width:150px">때</th><th style="width:160px">누가</th><th>무엇을</th></tr></thead>
+      <tbody id="auditList"></tbody>
+    </table></div>
+  </div>
   <div id="sys"></div>
 </main>
+<div id="dlg" hidden><div class="box">
+  <div class="tabs" id="dlgTabs"><button type="button" data-t="in">로그인</button><button type="button" data-t="up">회원가입</button></div>
+  <h3 id="dlgTitle"></h3>
+  <form id="fIn" autocomplete="on">
+    <label>아이디</label><input id="inId" autocomplete="username" maxlength="30">
+    <label>비밀번호</label><input id="inPw" type="password" autocomplete="current-password" maxlength="200">
+    <button type="submit">로그인</button>
+  </form>
+  <form id="fUp" autocomplete="off">
+    <label>아이디 (영문 · 숫자 · _ . - 3~30자)</label><input id="upId" maxlength="30">
+    <label>이름 (화면에 보일 이름)</label><input id="upName" maxlength="30">
+    <label>비밀번호 (8자 이상)</label><input id="upPw" type="password" autocomplete="new-password" maxlength="200">
+    <label>비밀번호 한 번 더</label><input id="upPw2" type="password" autocomplete="new-password" maxlength="200">
+    <button type="submit">가입 요청</button>
+  </form>
+  <form id="fPw" autocomplete="off">
+    <label>지금 비밀번호</label><input id="pwOld" type="password" autocomplete="current-password" maxlength="200">
+    <label>새 비밀번호 (8자 이상)</label><input id="pwNew" type="password" autocomplete="new-password" maxlength="200">
+    <label>새 비밀번호 한 번 더</label><input id="pwNew2" type="password" autocomplete="new-password" maxlength="200">
+    <button type="submit">바꾸기</button>
+  </form>
+  <div id="dlgMsg"></div>
+  <div style="text-align:right;margin-top:8px"><button type="button" class="sub" id="dlgClose">닫기</button></div>
+</div></div>
+<script>
+/* 4장 : 로그인 토큰을 모든 요청에 붙임 (먼저 읽혀야 해서 앞에 둠). 토큰이 끝났으면 (401) 보기 모드로 */
+var ME = null, TK = "power_token";
+(function(){
+  var raw = window.fetch.bind(window);
+  window.fetch = function(url, opt){
+    opt = opt || {}; var t = localStorage.getItem(TK);
+    if(t){ opt.headers = Object.assign({}, opt.headers || {}, {Authorization:"Bearer " + t}); }
+    return raw(url, opt).then(function(r){
+      if(r.status === 401 && t && String(url).indexOf("/api/login") < 0 && typeof logoutLocal === "function"){ logoutLocal("로그인이 끝났습니다 — 다시 로그인해 주세요"); }
+      return r;
+    });
+  };
+})();
+</script>
 <script>
 var KEY = "equipment";                              /* 저장 항목 이름 (서버 data.json 안의 한 칸) */
 var S = {rows:[], rev:0, all:0, edit:null};          /* 화면이 들고 있는 값 · 그 항목의 판 · 전체 판 · 수정 중인 줄 (원래 값) */
@@ -196,7 +273,7 @@ function loadSys(){
     $("sys").className = j.level;
     $("sys").innerHTML = '<span class="dot"></span>데이터 ' + size(j.data) + " · 디스크 남은 공간 " + size(j.free) + " (사용 " + j.pct + "%)" +
       (j.level === "red" ? " — 곧 가득 참 : 사진 · 오래된 백업 정리 필요" : j.level === "yellow" ? " — 디스크가 차 가고 있음" : "");
-    if(j.local && $("bkCard").hidden){ $("bkCard").hidden = false; loadBackups(); }
+    if(isAdmin() && $("bkCard").hidden){ $("bkCard").hidden = false; loadBackups(); }   /* 4장 : 서버 PC → 관리자 로그인 */
   }).catch(function(){});
 }
 function loadBackups(){
@@ -241,6 +318,127 @@ $("btnBackup").onclick = function(){
     .catch(function(e){ bkSay(e.message); });
 };
 loadSys(); setInterval(function(){ if(!document.hidden){ loadSys(); } }, 60000);
+
+/* ===== 4장 : 로그인 · 권한 (v0.3.0) — 화면은 단추를 숨길 뿐, 막는 것은 서버가 요청마다 함 ===== */
+var ROLE_KO = {super:"👑 총괄 관리자", admin:"🔐 관리자", editor:"✏ 편집자"};
+var STATUS_KO = {pending:"승인 대기", active:"사용 중", blocked:"막힘"};
+function canEdit(){ return !!ME; }                   /* 로그인한 계정은 모두 편집자 이상 */
+function isAdmin(){ return !!ME && (ME.role === "admin" || ME.role === "super"); }
+function applyRole(){
+  document.body.classList.toggle("can-edit", canEdit());
+  $("who").innerHTML = ME ? "<span>" + esc(ROLE_KO[ME.role] || "") + " " + esc(ME.name) + '</span><button class="sm hd" id="btnPw">비밀번호 바꾸기</button><button class="sm hd" id="btnOut">로그아웃</button>'
+                          : '<span>👀 조회</span><button class="sm hd" id="btnIn">로그인</button>';
+  if($("btnIn")){ $("btnIn").onclick = function(){ openDlg("in"); }; }
+  if($("btnPw")){ $("btnPw").onclick = function(){ openDlg("pw"); }; }
+  if($("btnOut")){ $("btnOut").onclick = logout; }
+  var adm = isAdmin();
+  ["bkCard", "userCard", "auditCard"].forEach(function(id){ $(id).hidden = !adm; });
+  if(adm){ loadBackups(); loadUsers(); loadAudit(); } else { $("bkPrev").hidden = true; }
+  if(!canEdit() && S.edit){ clearForm(); }
+  draw();
+}
+function logoutLocal(m){
+  localStorage.removeItem(TK); var was = !!ME; ME = null; applyRole();
+  if(was && m){ openDlg("in", m); }
+}
+function logout(){ fetch("/api/logout", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}).catch(function(){}).then(function(){ logoutLocal(); say("로그아웃했습니다"); }); }
+
+/* ---- 로그인 · 가입 · 비밀번호 창 ---- */
+var DLG = {mode:"in", forced:false};
+function dlgSay(t, ok){ $("dlgMsg").textContent = t || ""; $("dlgMsg").className = ok ? "ok" : ""; }
+function openDlg(mode, msg, forced){
+  DLG.mode = mode; DLG.forced = !!forced;
+  $("dlgTabs").hidden = mode === "pw";
+  Array.prototype.forEach.call($("dlgTabs").children, function(b){ b.classList.toggle("on", b.dataset.t === mode); });
+  $("fIn").hidden = mode !== "in"; $("fUp").hidden = mode !== "up"; $("fPw").hidden = mode !== "pw";
+  $("dlgTitle").textContent = mode === "in" ? "로그인" : mode === "up" ? "회원가입 (관리자 승인 뒤 사용)" : "비밀번호 바꾸기";
+  $("dlgClose").hidden = DLG.forced;
+  ["inPw", "upPw", "upPw2", "pwOld", "pwNew", "pwNew2"].forEach(function(id){ $(id).value = ""; });
+  dlgSay(msg); $("dlg").hidden = false;
+  setTimeout(function(){ $(mode === "in" ? "inId" : mode === "up" ? "upId" : "pwOld").focus(); }, 0);
+}
+function closeDlg(){ $("dlg").hidden = true; dlgSay(""); }
+function postJ(url, obj){ return getJ(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(obj || {})}); }
+$("dlgTabs").onclick = function(e){ var b = e.target.closest("button"); if(b){ openDlg(b.dataset.t); } };
+$("dlgClose").onclick = closeDlg;
+$("btnIn2").onclick = function(){ openDlg("in"); };
+document.addEventListener("keydown", function(e){ if(e.key === "Escape" && !$("dlg").hidden && !DLG.forced){ closeDlg(); } });
+$("fIn").onsubmit = function(e){
+  e.preventDefault(); dlgSay("확인 중…", true);
+  postJ("/api/login", {id:$("inId").value.trim(), pw:$("inPw").value}).then(function(j){
+    localStorage.setItem(TK, j.token); ME = j.user; closeDlg(); applyRole(); say("로그인했습니다");
+    if(ME.mustChange){ openDlg("pw", "임시 비밀번호입니다 — 새 비밀번호로 바꿔 주세요", true); }
+  }).catch(function(err){ $("inPw").value = ""; dlgSay(err.message); });
+};
+$("fUp").onsubmit = function(e){
+  e.preventDefault();
+  if($("upPw").value !== $("upPw2").value){ dlgSay("두 번 넣은 비밀번호가 다릅니다"); return; }
+  postJ("/api/signup", {id:$("upId").value.trim(), name:$("upName").value.trim(), pw:$("upPw").value}).then(function(){
+    var id = $("upId").value.trim(); $("upId").value = $("upName").value = "";
+    openDlg("in", "가입 요청을 보냈습니다 — 관리자가 승인하면 로그인할 수 있습니다"); $("dlgMsg").className = "ok"; $("inId").value = id;
+  }).catch(function(err){ dlgSay(err.message); });
+};
+$("fPw").onsubmit = function(e){
+  e.preventDefault();
+  if($("pwNew").value !== $("pwNew2").value){ dlgSay("새 비밀번호 두 번이 다릅니다"); return; }
+  postJ("/api/password", {old:$("pwOld").value, "new":$("pwNew").value}).then(function(){
+    ME.mustChange = false; closeDlg(); say("비밀번호를 바꿨습니다");
+  }).catch(function(err){ dlgSay(err.message); });
+};
+
+/* ---- 관리자 : 계정 · 감사 기록 ---- */
+function uSay(t){ $("userMsg").textContent = t || ""; }
+function loadUsers(){
+  if(!isAdmin()){ return; }
+  getJ("/api/users").then(function(j){
+    var sup = j.me === "super", pend = 0;
+    $("userList").innerHTML = j.list.map(function(u){
+      var a = [], B = function(act, label, cls, extra){ return '<button class="sm ' + (cls || "sub") + '" data-a="' + act + '" data-u="' + esc(u.id) + '"' + (extra || "") + ">" + label + "</button>"; };
+      if(u.status === "pending"){ pend++; }
+      if(u.role === "super" || u.id === ME.id){ a.push("—"); }
+      else if(u.role === "admin" && u.status !== "pending" && !sup){ a.push('<small>총괄 관리자만</small>'); }
+      else if(u.status === "pending"){
+        a.push(B("approve", "편집자로 승인", "", ' data-r="editor"'));
+        if(sup){ a.push(B("approve", "관리자로 승인", "", ' data-r="admin"')); }
+        a.push(B("reject", "거절", "del"));
+      } else if(u.status === "blocked"){ a.push(B("unblock", "풀기")); }
+      else {
+        if(sup){ a.push(u.role === "admin" ? B("role", "편집자로", "sub", ' data-r="editor"') : B("role", "관리자로", "sub", ' data-r="admin"')); }
+        a.push(B("reset", "비밀번호 초기화"));
+        a.push(u.ip ? B("iplock", "IP 고정 끄기", "sub", ' data-on="0"') : B("iplock", "IP 고정 켜기", "sub", ' data-on="1"' + (u.hasLastIp ? "" : " disabled")));
+        a.push(B("block", "막기", "del"));
+      }
+      return '<tr class="st-' + u.status + '"><td>' + esc(u.id) + "</td><td>" + esc(u.name) + "</td><td>" + esc(ROLE_KO[u.role] || "") + "</td><td>" + esc(STATUS_KO[u.status] || u.status) +
+        "</td><td>" + esc(u.created) + "</td><td>" + esc(u.last) + "</td><td>" + (u.ip ? esc(u.ip) : "") + '</td><td><div class="acts">' + a.join("") + "</div></td></tr>";
+    }).join("");
+    $("pendCnt").hidden = !pend; $("pendCnt").textContent = "승인 대기 " + pend;
+  }).catch(function(e){ uSay(e.message); });
+}
+function loadAudit(){
+  if(!isAdmin()){ return; }
+  getJ("/api/audit").then(function(j){
+    $("auditList").innerHTML = j.list.length ? j.list.map(function(e){ return "<tr><td>" + esc(e.at) + "</td><td>" + esc(e.who) + "</td><td>" + esc(e.what) + "</td></tr>"; }).join("")
+      : '<tr><td colspan="3" class="empty">기록이 없습니다</td></tr>';
+  }).catch(function(){});
+}
+var ASK = {reject:"가입을 거절할까요? (계정이 지워집니다)", block:"이 계정을 막을까요? (지금 로그인도 끊깁니다)", reset:"비밀번호를 초기화할까요? (임시 비밀번호가 한 번 나옵니다)",
+           role:"역할을 바꿀까요? (그 사람은 다시 로그인해야 합니다)", iplock:"IP 고정을 바꿀까요? (켜면 마지막으로 로그인한 PC 에서만 됩니다)"};
+$("userList").onclick = function(e){
+  var b = e.target.closest("button[data-a]"); if(!b){ return; }
+  var act = b.dataset.a, id = b.dataset.u;
+  if(ASK[act] && !confirm("[" + id + "] " + ASK[act])){ return; }
+  postJ("/api/users/" + encodeURIComponent(id) + "/" + act, {role:b.dataset.r, on:b.dataset.on === "1"}).then(function(j){
+    if(j.temp){ window.prompt("[" + id + "] 임시 비밀번호 — 본인에게 직접 알려 주세요. 이 창을 닫으면 다시 볼 수 없습니다.", j.temp); }
+    uSay("처리했습니다"); loadUsers(); loadAudit();
+  }).catch(function(err){ uSay(err.message); });
+};
+setInterval(function(){ if(!document.hidden && isAdmin()){ loadUsers(); } }, 60000);   /* 새 가입 요청 */
+
+/* 처음 열 때 : 저장된 토큰이 아직 살아 있는지 */
+(localStorage.getItem(TK) ? getJ("/api/me").then(function(j){ ME = j.user; if(!ME){ localStorage.removeItem(TK); } }).catch(function(){}) : Promise.resolve()).then(function(){
+  applyRole();
+  if(ME && ME.mustChange){ openDlg("pw", "임시 비밀번호입니다 — 새 비밀번호로 바꿔 주세요", true); }
+});
 </script>
 </body>
 </html>
